@@ -89,6 +89,7 @@ jobs:
           path: chunks
       - name: Concatenar y añadir audio con fade
         run: |
+          mkdir -p out
           ls -la chunks
           DUR=$(( END - START )); FADE_ST=$(( DUR - FADE ))
           for f in $(find chunks -name 'chunk_*.mp4' | sort -V); do echo "file '$PWD/$f'"; done > chunks/list.txt
