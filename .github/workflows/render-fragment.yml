@@ -16,7 +16,7 @@ on:
         default: '30'
       workers:
         description: 'Workers en paralelo por runner'
-        default: '3'
+        default: '1'
       fade:
         description: 'Fade-out de audio en los últimos N segundos'
         default: '3'
@@ -33,7 +33,7 @@ jobs:
       START: ${{ inputs.start || '164' }}
       END: ${{ inputs.end || '212' }}
       FPS: ${{ inputs.fps || '30' }}
-      WORKERS: ${{ inputs.workers || '3' }}
+      WORKERS: ${{ inputs.workers || '1' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

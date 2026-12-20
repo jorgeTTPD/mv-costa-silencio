@@ -40,13 +40,21 @@ const browser = await puppeteer.launch({
   args: ['--no-sandbox', '--disable-setuid-sandbox', '--allow-file-access-from-files', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', ...(ANGLE ? [`--use-angle=${ANGLE}`] : []), '--enable-gpu-rasterization', '--window-size=1920,1080', '--disable-renderer-backgrounding', '--disable-background-timer-throttling']
 });
 async function openPage(tag = '') {
-  const page = await browser.newPage();
-  page.on('console', m => { if (['error', 'warn'].includes(m.type())) console.log(`[page${tag}]`, m.text()); });
-  page.on('pageerror', e => console.log(`[page error${tag}]`, e.message));
-  await page.goto(pathToFileURL(resolve('studio.html')).href + '?render', { waitUntil: 'domcontentloaded', timeout: 60000 });
-  await page.waitForFunction('window.ready === true', { timeout: 600000 });
-  if (args.loop) await page.evaluate(name => { window.LOOP = LOOPS[name]; }, args.loop);
-  return page;
+  for (let attempt = 1; ; attempt++) {
+    const page = await browser.newPage();
+    page.on('console', m => { if (['error', 'warn'].includes(m.type())) console.log(`[page${tag}]`, m.text()); });
+    page.on('pageerror', e => console.log(`[page error${tag}]`, e.message));
+    try {
+      await page.goto(pathToFileURL(resolve('studio.html')).href + '?render', { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await page.waitForFunction('window.ready === true', { timeout: 600000 });
+      if (args.loop) await page.evaluate(name => { window.LOOP = LOOPS[name]; }, args.loop);
+      return page;
+    } catch (e) {
+      console.log(`[openPage${tag}] intento ${attempt} falló: ${e.message}`);
+      await page.close();
+      if (attempt >= 3) throw e;
+    }
+  }
 }
 const frameOf = async (page, t, type, q) => {
   const url = await page.evaluate((t, type, q) => window.renderAt(t, type, q), t, type, q);
