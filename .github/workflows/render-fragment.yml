@@ -16,7 +16,7 @@ on:
         default: '30'
       workers:
         description: 'Workers en paralelo por runner'
-        default: '2'
+        default: '3'
       fade:
         description: 'Fade-out de audio en los últimos N segundos'
         default: '3'
@@ -28,12 +28,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        chunk: [0, 1, 2, 3, 4, 5]
+        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     env:
       START: ${{ inputs.start || '164' }}
       END: ${{ inputs.end || '212' }}
       FPS: ${{ inputs.fps || '30' }}
-      WORKERS: ${{ inputs.workers || '2' }}
+      WORKERS: ${{ inputs.workers || '3' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,7 +45,7 @@ jobs:
         run: npx -y @puppeteer/browsers install chrome@stable --path "$HOME/.cache/chrome"
       - name: Rango del chunk
         run: |
-          TOT=$(( END - START )); N=6
+          TOT=$(( END - START )); N=12
           A=$(( START + TOT * ${{ matrix.chunk }} / N ))
           B=$(( START + TOT * (${{ matrix.chunk }} + 1) / N ))
           echo "A=$A" >> "$GITHUB_ENV"; echo "B=$B" >> "$GITHUB_ENV"
