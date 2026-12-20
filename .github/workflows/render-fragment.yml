@@ -1,7 +1,7 @@
 name: render-fragment
 
-# Renderiza un fragmento del MV en la nube (sin GPU: WebGL por software con SwiftShader).
-# Manual: Actions → Run workflow. Automático: cada noche a las 02:00 (CET).
+# Renderiza un fragmento del MV a 2K / 30 fps en la nube (sin GPU: WebGL por software).
+# El tramo se reparte en 6 jobs paralelos y un job final concatena y añade el audio con fade.
 on:
   workflow_dispatch:
     inputs:
@@ -13,26 +13,27 @@ on:
         default: '212'
       fps:
         description: 'FPS'
-        default: '6'
+        default: '30'
       workers:
-        description: 'Workers en paralelo'
+        description: 'Workers en paralelo por runner'
         default: '4'
       fade:
         description: 'Fade-out de audio en los últimos N segundos'
         default: '3'
-  schedule:
-    - cron: '0 1 * * *'   # 01:00 UTC = 02:00 CET
 
 jobs:
   render:
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: [0, 1, 2, 3, 4, 5]
     env:
       START: ${{ inputs.start || '164' }}
       END: ${{ inputs.end || '212' }}
-      FPS: ${{ inputs.fps || '6' }}
+      FPS: ${{ inputs.fps || '30' }}
       WORKERS: ${{ inputs.workers || '4' }}
-      FADE: ${{ inputs.fade || '3' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -42,18 +43,62 @@ jobs:
       - run: npm ci
       - name: Instalar Chrome
         run: npx -y @puppeteer/browsers install chrome@stable --path "$HOME/.cache/chrome"
+      - name: Rango del chunk
+        run: |
+          TOT=$(( END - START )); N=6
+          A=$(( START + TOT * ${{ matrix.chunk }} / N ))
+          B=$(( START + TOT * (${{ matrix.chunk }} + 1) / N ))
+          echo "A=$A" >> "$GITHUB_ENV"; echo "B=$B" >> "$GITHUB_ENV"
+          echo "chunk ${{ matrix.chunk }}: $A → $B s"
       - name: Renderizar frames
         run: |
           CHROME=$(find "$HOME/.cache/chrome" -name chrome -type f | head -1)
           echo "chrome: $CHROME"
           node render.mjs --chrome="$CHROME" --angle=swiftshader \
-            --frames=$START:$END --fps=$FPS --workers=$WORKERS
-      - name: Encodar fragmento (con fade de audio)
+            --frames=$A:$B --fps=$FPS --workers=$WORKERS
+      - name: Encodar chunk
         run: |
-          chmod +x scripts/encode_fragment.sh
-          scripts/encode_fragment.sh "$START" "$END" "$FPS" "$FADE" "out/fragment_${START}_${END}.mp4"
+          FIRST=$(( A * FPS )); DUR=$(( B - A ))
+          ffmpeg -y -loglevel error -stats -start_number $FIRST -framerate $FPS \
+            -i out/frames/f%05d.jpg -t $DUR \
+            -c:v libx264 -preset medium -crf 14 -pix_fmt yuv420p \
+            "out/chunk_${{ matrix.chunk }}.mp4"
       - uses: actions/upload-artifact@v4
         with:
-          name: fragment-${{ env.START }}-${{ env.END }}
-          path: out/fragment_*.mp4
+          name: chunk-${{ matrix.chunk }}
+          path: out/chunk_*.mp4
+          retention-days: 2
+
+  encode:
+    needs: render
+    runs-on: ubuntu-latest
+    env:
+      START: ${{ inputs.start || '164' }}
+      END: ${{ inputs.end || '212' }}
+      FADE: ${{ inputs.fade || '3' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: chunk-*
+          merge-multiple: true
+          path: chunks
+      - name: Concatenar y añadir audio con fade
+        run: |
+          ls -la chunks
+          DUR=$(( END - START )); FADE_ST=$(( DUR - FADE ))
+          for f in $(find chunks -name 'chunk_*.mp4' | sort -V); do echo "file '$PWD/$f'"; done > chunks/list.txt
+          cat chunks/list.txt
+          ffmpeg -y -loglevel error -stats \
+            -f concat -safe 0 -i chunks/list.txt \
+            -ss $START -t $DUR -i assets/song.flac \
+            -map 0:v -map 1:a \
+            -c:v libx264 -preset medium -crf 16 -pix_fmt yuv420p \
+            -af "afade=t=out:st=${FADE_ST}:d=${FADE}" \
+            -c:a aac -b:a 192k -movflags +faststart -shortest \
+            out/fragment.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fragment
+          path: out/fragment.mp4
           retention-days: 7

@@ -200,12 +200,14 @@ function draw() {
   pop();
 }
 function composite(t) {
-  const c = outX;
+  const c = outX, ow = c.canvas.width, oh = c.canvas.height, s = ow / W;
   c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
-  c.drawImage(drawingContext.canvas, 0, 0, W, H);
+  c.drawImage(drawingContext.canvas, 0, 0, ow, oh);
+  c.save(); c.scale(s, oh / H);
   drawLetters(c);
   drawKaraokeText(c);
-  c.globalCompositeOperation = 'multiply'; c.drawImage(grainC, 0, 0);
+  c.restore();
+  c.globalCompositeOperation = 'multiply'; c.drawImage(grainC, 0, 0, ow, oh);
   c.globalCompositeOperation = 'source-over';
 }
 window.renderAt = async (t, type = 'image/png', q = .92) => { T = t; await redraw(); composite(t); return outC.toDataURL(type, q); };
