@@ -1,0 +1,59 @@
+name: render-fragment
+
+# Renderiza un fragmento del MV en la nube (sin GPU: WebGL por software con SwiftShader).
+# Manual: Actions → Run workflow. Automático: cada noche a las 02:00 (CET).
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: 'Inicio del fragmento (s)'
+        default: '164'
+      end:
+        description: 'Fin del fragmento (s)'
+        default: '212'
+      fps:
+        description: 'FPS'
+        default: '6'
+      workers:
+        description: 'Workers en paralelo'
+        default: '4'
+      fade:
+        description: 'Fade-out de audio en los últimos N segundos'
+        default: '3'
+  schedule:
+    - cron: '0 1 * * *'   # 01:00 UTC = 02:00 CET
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      START: ${{ inputs.start || '164' }}
+      END: ${{ inputs.end || '212' }}
+      FPS: ${{ inputs.fps || '6' }}
+      WORKERS: ${{ inputs.workers || '4' }}
+      FADE: ${{ inputs.fade || '3' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Instalar Chrome
+        run: npx -y @puppeteer/browsers install chrome@stable --path "$HOME/.cache/chrome"
+      - name: Renderizar frames
+        run: |
+          CHROME=$(find "$HOME/.cache/chrome" -name chrome -type f | head -1)
+          echo "chrome: $CHROME"
+          node render.mjs --chrome="$CHROME" --angle=swiftshader \
+            --frames=$START:$END --fps=$FPS --workers=$WORKERS
+      - name: Encodar fragmento (con fade de audio)
+        run: |
+          chmod +x scripts/encode_fragment.sh
+          scripts/encode_fragment.sh "$START" "$END" "$FPS" "$FADE" "out/fragment_${START}_${END}.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fragment-${{ env.START }}-${{ env.END }}
+          path: out/fragment_*.mp4
+          retention-days: 7
