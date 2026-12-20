@@ -43,6 +43,8 @@ jobs:
       - run: npm ci
       - name: Instalar Chrome
         run: npx -y @puppeteer/browsers install chrome@stable --path "$HOME/.cache/chrome"
+      - name: Instalar ffmpeg
+        run: command -v ffmpeg || sudo apt-get install -y -qq ffmpeg
       - name: Rango del chunk
         run: |
           TOT=$(( END - START )); N=12
@@ -78,6 +80,8 @@ jobs:
       FADE: ${{ inputs.fade || '3' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Instalar ffmpeg
+        run: command -v ffmpeg || sudo apt-get install -y -qq ffmpeg
       - uses: actions/download-artifact@v4
         with:
           pattern: chunk-*
