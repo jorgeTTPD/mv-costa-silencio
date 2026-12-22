@@ -1,0 +1,80 @@
+name: render-loop
+
+# Renderiza un bucle de fondo (vector plano) a la resolución nativa pedida y sube el MP4.
+# No se reparte en chunks: un bucle plano son ~300 frames de dibujo vectorial.
+on:
+  workflow_dispatch:
+    inputs:
+      loop:
+        description: 'Nombre del bucle (LOOPS.<name>)'
+        default: 'acantilado'
+      size:
+        description: 'Resolución nativa WxH'
+        default: '3840x3840'
+      fps:
+        description: 'FPS'
+        default: '30'
+      workers:
+        description: 'Workers en paralelo'
+        default: '2'
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      LOOP: ${{ inputs.loop || 'acantilado' }}
+      SIZE: ${{ inputs.size || '3840x3840' }}
+      FPS: ${{ inputs.fps || '30' }}
+      WORKERS: ${{ inputs.workers || '2' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Instalar Chrome
+        run: npx -y @puppeteer/browsers install chrome@stable --path "$HOME/.cache/chrome"
+      # ubuntu-latest no trae ffmpeg: sin esto el encode muere con exit 127
+      - name: Instalar ffmpeg
+        run: command -v ffmpeg || sudo apt-get install -y -qq ffmpeg
+      - name: Hoja de control
+        run: |
+          mkdir -p out/check
+          CHROME=$(find "$HOME/.cache/chrome" -name chrome -type f | head -1)
+          echo "chrome: $CHROME"
+          node render.mjs --chrome="$CHROME" --angle=swiftshader --loop=$LOOP \
+            --size=$SIZE --sheet=0,2.5,5,7.5 --cols=2 --w=720 --out=out/check/sheet.jpg
+      - name: Renderizar frames del bucle
+        run: |
+          CHROME=$(find "$HOME/.cache/chrome" -name chrome -type f | head -1)
+          node render.mjs --chrome="$CHROME" --angle=swiftshader --loop=$LOOP \
+            --size=$SIZE --fps=$FPS --workers=$WORKERS --out=out/loop
+          ls out/loop | wc -l
+      - name: Comprobar la costura (t=0 vs t=len)
+        run: |
+          CHROME=$(find "$HOME/.cache/chrome" -name chrome -type f | head -1)
+          LEN=$(grep -oE 'LEN *= *[0-9.]+' "src/ch/loop_${LOOP}.js" | head -1 | grep -oE '[0-9.]+' || echo 10)
+          echo "len: $LEN s"
+          node render.mjs --chrome="$CHROME" --angle=swiftshader --loop=$LOOP \
+            --size=$SIZE --stills=0,$LEN --out=out/seam
+          Y=$(ffmpeg -hide_banner -i out/seam/t0_00.png -i "out/seam/t${LEN}_00.png" \
+            -lavfi "blend=all_mode=difference,format=gray,signalstats,metadata=print:key=lavfi.signalstats.YAVG" \
+            -f null - 2>&1 | grep -oE 'YAVG=[0-9.]+' | head -1)
+          echo "costura: $Y"
+          case "$Y" in YAVG=0|YAVG=0.0*) ;; *) echo "la costura no es exacta"; exit 1;; esac
+      - name: Encodar MP4 (H.264 yuv420p, sin audio)
+        run: |
+          ffmpeg -y -loglevel error -stats -framerate $FPS -i out/loop/l%03d.png \
+            -c:v libx264 -preset slow -crf 16 -pix_fmt yuv420p -movflags +faststart \
+            "out/loop_${LOOP}_${SIZE}.mp4"
+      - name: Verificar MP4
+        run: ffprobe -v error -show_entries stream=codec_name,pix_fmt,width,height,r_frame_rate,nb_frames -show_entries format=duration,size -of default=nw=1 "out/loop_${LOOP}_${SIZE}.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loop-${{ env.LOOP }}-${{ env.SIZE }}
+          path: |
+            out/loop_*.mp4
+            out/check/sheet.jpg
+          retention-days: 14

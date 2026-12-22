@@ -6,6 +6,7 @@
 //   node render.mjs --encode [--out=out/mv.mp4]                                  frames + song → MP4
 //   node render.mjs --loop=recursion [--out=out/loop_recursion]                 one cycle of a standalone loop (PNGs)
 //   (--loop also works with --sheet, where the times are loop time)
+//   --size=3840x3840 renders the canvas at that size natively (default 1920x1600).
 //   --chrome=<path> and --angle=<d3d11|metal|gl|vulkan|swiftshader> override the per-platform defaults below.
 import puppeteer from 'puppeteer-core';
 import { spawn } from 'node:child_process';
@@ -22,6 +23,9 @@ const CHROME = args.chrome || CHROMES.find(p => existsSync(p)) || CHROMES[0];
 const ANGLE = args.angle || { win32: 'd3d11', darwin: 'metal' }[process.platform];
 const DUR = SONG.duration, fps = +(args.fps || 24);
 const FRAMES_DIR = 'out/frames';
+// --size=3840x3840 renders the canvas at that size natively (the scene is vector, so it is not upscaled)
+const SIZE = args.size ? String(args.size).split('x').map(Number) : null;
+const PAGE_QS = '?render' + (SIZE ? `&w=${SIZE[0]}&h=${SIZE[1]}` : '');
 
 const run = (cmd, a) => new Promise((ok, bad) => { const p = spawn(cmd, a, { stdio: 'inherit' }); p.on('close', c => c ? bad(new Error(cmd + ' exited ' + c)) : ok()); });
 
@@ -45,7 +49,7 @@ async function openPage(tag = '') {
     page.on('console', m => { if (['error', 'warn'].includes(m.type())) console.log(`[page${tag}]`, m.text()); });
     page.on('pageerror', e => console.log(`[page error${tag}]`, e.message));
     try {
-      await page.goto(pathToFileURL(resolve('studio.html')).href + '?render', { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await page.goto(pathToFileURL(resolve('studio.html')).href + PAGE_QS, { waitUntil: 'domcontentloaded', timeout: 60000 });
       await page.waitForFunction('window.ready === true', { timeout: 600000 });
       if (args.loop) await page.evaluate(name => { window.LOOP = LOOPS[name]; }, args.loop);
       return page;

@@ -1,5 +1,7 @@
 // core.js: constants, helpers, paper, paint wrapper, compositing and render hooks.
-const W = 1920, H = 1600;
+// canvas size: ?w=3840&h=3840 renders native 4K instead of the 1920x1600 default
+const QS = new URLSearchParams(location.search);
+const W = +(QS.get('w') || 1920), H = +(QS.get('h') || 1600);
 const BPM = SONG.bpm, BEAT = 60 / BPM, OFF = SONG.offset, BOIL = 12, DUR = SONG.duration;
 const TAU = Math.PI * 2;
 const PAL = {
@@ -182,8 +184,8 @@ function defineBrushes() {
 async function setup() {
   createCanvas(W, H, WEBGL); pixelDensity(1); noLoop();
   brush.scaleBrushes(5); defineBrushes();
-  paperG = makePaper(); grainC = makeGrain(); letG = createGraphics(W, H); letG.pixelDensity(1);
-  outC = document.getElementById('out'); outX = outC.getContext('2d');
+  letG = createGraphics(W, H); letG.pixelDensity(1);
+  outC = document.getElementById('out'); outC.width = W; outC.height = H; outX = outC.getContext('2d');
   // the CJK fallback font arrives in unicode-range slices: load every glyph the lyrics and title need before frame 0
   const glyphs = [SONG.title, SONG.meterLabel, SONG.glyphs || '', ...LY.map(l => l[2])].join('') || 'a';
   await Promise.all([document.fonts.load('100px "Permanent Marker"'), document.fonts.load('800 50px "Shantell Sans"'), document.fonts.load('50px "ZCOOL KuaiLe"', glyphs)]);
@@ -192,22 +194,25 @@ async function setup() {
 }
 function draw() {
   if (!window.ready) return;
+  if (window.LOOP && window.LOOP.flat) return;      // flat loops paint straight into outX in composite(), with no WebGL pass
   LETTERS = []; KARAOKE = null; METER_SHOWN = false; CAM = null;
   push(); translate(-W / 2, -H / 2);
   randomSeed(1000 + Math.floor(T * BOIL)); noiseSeed(77);
-  image(paperG, 0, 0);
+  if (!paperG) paperG = makePaper(); image(paperG, 0, 0);
   drawWorld(T);
   pop();
 }
 function composite(t) {
   const c = outX, ow = c.canvas.width, oh = c.canvas.height, s = ow / W;
+  // a flat loop (vector silhouette) opts out of paper, grain and the WebGL pass: it fills the output canvas itself
+  if (window.LOOP && window.LOOP.flat) { window.LOOP(t); return; }
   c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
   c.drawImage(drawingContext.canvas, 0, 0, ow, oh);
   c.save(); c.scale(s, oh / H);
   drawLetters(c);
   drawKaraokeText(c);
   c.restore();
-  c.globalCompositeOperation = 'multiply'; c.drawImage(grainC, 0, 0, ow, oh);
+  if (!grainC) grainC = makeGrain(); c.globalCompositeOperation = 'multiply'; c.drawImage(grainC, 0, 0, ow, oh);
   c.globalCompositeOperation = 'source-over';
 }
 window.renderAt = async (t, type = 'image/png', q = .92) => { T = t; await redraw(); composite(t); return outC.toDataURL(type, q); };
